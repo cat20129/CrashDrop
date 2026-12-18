@@ -97,3 +97,122 @@ for (let r = 0; r < rows; r++) {
     }
 }
 Composite.add(world, blocks);
+
+// 4 操作
+container.addEventListener('mousemove', (e) => {
+    if (isGameOver) return;
+    const rect = container.getBoundingClientRect();
+    let mouseX = e.clientX - rect.left;
+
+    //パドル移動制限
+    const halfwidth = paddleWidth / 2;
+    if (mouseX < halfwidth) mouseX = halfwidth;
+    if (mouseX > WIDTH - halfwidth) mouseX = WIDTH - halfwidth;
+
+    Body.setPosition(paddle, { x: mouseX, y: HEIGHT - 40 });
+});
+
+// 5 衝突判定
+Events.on(engine, 'collisionStart', (event) => {
+    if (isGameOver) return;
+    
+    event.pairs.forEach((pair) => {
+        const bodyA = pair.bodyA;
+        const bodyB = pair.bodyB;
+
+        // ボールとブロックの衝突
+        if ((bodyA.label === 'ball' && bodyB.label === 'block') || (bodyA.label === 'block' && bodyB.label === 'ball')) {
+            const hitblock = bodyA.label === 'block' ? bodyA : bodyB;
+
+            // ブロック落下(固定解除)
+            if (hitblock.isStatic) {
+                Body.setStatic(hitblock, false);
+
+                // ラベルを変更して、落下ブロックに変更
+                hitblock.label = 'fallingBlock';
+
+                // 回転と加速を追加
+                Body.setAngularVelocity(hitblock, (Math.random() - 0.5) /*ランダム*/ );
+
+                // 落下ブロックの色を変更
+                hitblock.render.fillStyle = '#888';
+            }
+        }
+
+        // 落下ブロックとパドルの衝突
+        if ((bodyA.label === 'fallingBlock' && bodyB.label === 'paddle') || (bodyA.label === 'paddle' && bodyB.label === 'fallingBlock')) {
+            const fallingBlock = bodyA.label === 'fallingBlock' ? bodyA : bodyB;
+
+            // 落下ブロックを削除
+            Composite.remove(world, fallingBlock);
+
+            // ライフを減らす
+            takeDamage();
+        }
+
+    });
+});
+
+// 6 ライフ管理
+function takeDamage() {
+    life--;
+    lifeDisplay.textContent = '❤'.repeat(life) + '♡'.repeat(3 - life);
+
+    // ダメージ演出
+    paddle.render.fillStyle = '#f00';
+    setTimeout(() => {
+        if (!isGameOver) paddle.render.fillStyle = '#5df';
+    }, 200);
+
+    if (life <= 0) {
+        triggerGameOver();
+    }
+}
+
+function triggerGameOver() {
+    isGameOver = true;
+    const elapsedTime = Math.floor((Date.now() - startTime) / 1000);
+    finalTimeDisplay.textContent = `Time: ${elapsedTime} seconds`;
+    gameOverScreen.style.display = 'flex';
+}
+
+// 7 ゲームループ
+Events.on(engine, 'afterUpdate', () => {
+    if (isGameOver) return;
+
+    //生存時間
+    const elapsedTime = Math.floor((Date.now() - startTime) / 1000);
+    timeDisplay.textContent = `Time: ${elapsedTime} seconds`;
+
+    //ボールの速度を指定
+    let vx = ball.velocity.x;
+    let vy = ball.velocity.y;
+
+    //ボールがほぼ水平に動いている場合、垂直方向の速度を少し増やす
+    const minvy = 3.5;
+    if (Math.abs(vy) < minvy) {
+        vy = vy < 0 ? -minvy : minvy;
+    }
+
+    //ボール加減速抑制
+    const speed = Math.hypot(vx, vy);
+    const targetSpeed = 7; //目標速度
+    if (speed > 0) {
+        vx = (vx / speed) * targetSpeed;
+        vy = (vy / speed) * targetSpeed;
+    }
+    Body.setVelocity(ball, { x: vx, y: vy });
+
+    //ボールが画面下に落ちた場合
+    if (ball.position.y > HEIGHT + 20) {
+        Body.setPosition(ball, { x: WIDTH / 2, y: HEIGHT - 100 });
+        Body.setVelocity(ball, { x: 4, y: -6 });
+    }
+
+    // 落下ブロックが画面下に落ちた場合
+    Composite.allBodies(world).forEach((body) => {
+        if (body.label === 'fallingBlock' && body.position.y > HEIGHT + 50) {
+            Composite.remove(world, body);
+        }
+    });
+});
